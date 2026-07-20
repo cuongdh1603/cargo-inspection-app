@@ -1,0 +1,1740 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mô Phỏng Mobile Web App - Giám Sát Chốt Khóa Bất Đồng Bộ</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Hiệu ứng mượt mà */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fadeIn {
+            animation: fadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        /* Custom scrollbar ẩn cho danh sách hàng đợi ngang */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased flex flex-col justify-between">
+
+    <!-- KHU VỰC THIẾT BỊ DI ĐỘNG (RESPONSIVE WRAPPER) -->
+    <main class="flex-1 flex items-center justify-center p-0 md:p-6 w-full">
+        
+        <!-- Khung iPhone giả lập trên Desktop, Tự động tràn viền trên Mobile -->
+        <div class="w-full max-w-md bg-slate-900 md:rounded-[45px] md:border-[10px] md:border-slate-800 md:shadow-[0_0_50px_rgba(0,0,0,0.8)] relative overflow-hidden flex flex-col h-screen md:h-[860px] transition-all duration-300">
+            
+            <!-- Dynamic Island giả lập -->
+            <div class="hidden md:flex absolute top-2 left-1/2 -translate-x-1/2 w-32 h-6 bg-slate-950 rounded-full z-50 items-center justify-center">
+                <div class="w-2.5 h-2.5 bg-slate-800 rounded-full absolute left-4"></div>
+                <div class="w-1.5 h-1.5 bg-blue-900 rounded-full absolute right-6"></div>
+            </div>
+
+            <!-- Thanh Trạng Thái iPhone giả lập -->
+            <div class="flex justify-between items-center px-6 pt-3 pb-2 text-xs font-semibold text-slate-400 z-40 bg-slate-950 md:bg-transparent">
+                <div class="text-[11px] md:text-xs">09:41</div>
+                <div class="flex items-center gap-1.5">
+                    <i data-lucide="signal" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <span class="text-[9px] text-emerald-400 font-bold">5G</span>
+                    <i data-lucide="wifi" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <i data-lucide="battery" class="w-4 h-4 text-slate-300"></i>
+                </div>
+            </div>
+
+            <!-- NỘI DUNG CHÍNH CỦA WEB APP (SỬ DỤNG pb-36 ĐỂ TRÁNH BỊ CHE KHUẤT BỞI NÚT STICKY) -->
+            <div class="flex-1 flex flex-col overflow-y-auto px-4 pb-36 pt-1 animate-fadeIn relative" id="app-viewport">
+                
+                <!-- MODAL TỔNG KẾT AI (AI SUMMARY OVERLAY) -->
+                <div id="ai-summary-modal" class="absolute inset-0 bg-slate-950/98 hidden flex-col justify-between p-6 z-50 animate-fadeIn rounded-[35px] border border-slate-800/65">
+                    <div class="flex-1 flex flex-col justify-center items-center text-center space-y-4">
+                        <div class="w-14 h-14 bg-blue-500/20 border border-blue-500/30 rounded-full flex items-center justify-center text-blue-400 animate-pulse">
+                            <i data-lucide="sparkles" class="w-7 h-7"></i>
+                        </div>
+                        <div class="space-y-1">
+                            <h2 class="text-md font-black tracking-tight text-white uppercase" data-translate="summary_title">AI TỔNG KẾT BÁO CÁO</h2>
+                            <p class="text-[11px] text-slate-400"><span data-translate="flight_term">Chuyến bay:</span> <span id="summary-flight" class="font-mono text-blue-400 font-bold">VN215</span></p>
+                        </div>
+                        
+                        <!-- Danh sách các thùng ULD đối soát -->
+                        <div class="w-full max-w-[280px] bg-slate-900/60 border border-slate-800/80 rounded-2xl p-3 text-left max-h-[200px] overflow-y-auto no-scrollbar">
+                            <span class="text-[9px] text-slate-500 uppercase font-black tracking-wider block mb-2" data-translate="summary_uld_title">Thùng ULD đã qua AI đối soát:</span>
+                            <div id="summary-uld-list" class="space-y-2">
+                                <!-- JS sẽ render dữ liệu vào đây -->
+                            </div>
+                        </div>
+
+                        <!-- Badge chứng nhận 100% hợp lệ -->
+                        <div class="bg-emerald-950/40 border border-emerald-500/20 rounded-xl p-3 w-full max-w-[280px] flex items-center gap-3">
+                            <div class="w-8 h-8 rounded-full bg-emerald-500/10 flex items-center justify-center shrink-0">
+                                <i data-lucide="shield-check" class="w-5 h-5 text-emerald-400"></i>
+                            </div>
+                            <div class="text-left">
+                                <span class="text-[10px] font-black text-emerald-400 uppercase block leading-none" data-translate="summary_ok">HỢP LỆ 100%</span>
+                                <span class="text-[8px] text-slate-400 leading-snug" data-translate="summary_desc">AI đã xác nhận mọi chốt khóa đạt chuẩn an toàn, đồng bộ báo cáo hoàn thành về Phòng Điều Hành.</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Nút bắt đầu chuyến bay mới -->
+                    <div class="pt-4 border-t border-slate-900">
+                        <button onclick="resetNewFlight()" class="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-3 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition active:scale-95">
+                            <i data-lucide="rotate-ccw" class="w-4 h-4"></i> <span data-translate="btn_new_flight">BẮT ĐẦU CHUYẾN BAY MỚI</span>
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Thanh Địa Chỉ Trình Duyệt Giả Lập -->
+                <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-2.5 mb-3 flex items-center justify-between text-[11px] text-slate-400 backdrop-blur-md">
+                    <div class="flex items-center gap-2 truncate">
+                        <i data-lucide="lock" class="w-3.5 h-3.5 text-emerald-500"></i>
+                        <span class="truncate tracking-wide font-mono text-slate-300">vietnam-port.vn/gate-scan-async</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <i data-lucide="rotate-cw" class="w-3.5 h-3.5 cursor-pointer text-slate-400"></i>
+                        <i data-lucide="more-horizontal" class="w-3.5 h-3.5 text-slate-400"></i>
+                    </div>
+                </div>
+
+                <!-- Tiêu đề Web App & Nút đổi Ngôn ngữ -->
+                <div class="flex items-center justify-between mb-3 px-1">
+                    <div>
+                        <span class="text-[9px] uppercase tracking-widest font-black text-slate-400" data-translate="sub_title">Smart Gate Mobile</span>
+                        <h1 class="text-md font-black tracking-tight text-white flex items-center gap-1.5">
+                            <i data-lucide="shield-check" class="text-emerald-500 w-5 h-5"></i> <span data-translate="title">GIÁM SÁT CHỐT KHÓA</span>
+                        </h1>
+                    </div>
+                    <!-- NÚT CHUYỂN NGÔN NGỮ ĐẸP MẮT -->
+                    <button onclick="toggleLanguage()" class="bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-full px-2.5 py-1 text-[9px] font-black flex items-center gap-1.5 transition active:scale-95 shadow-md shadow-slate-950/20" title="Chuyển đổi ngôn ngữ / 言語切替">
+                        <i data-lucide="languages" class="w-3.5 h-3.5 text-sky-400"></i>
+                        <span id="lang-btn-text" class="font-mono">VI / JP</span>
+                    </button>
+                </div>
+
+                <!-- BƯỚC 1: CHỌN CHUYẾN BAY TỪ PULldown HOẶC QUÉT MÃ -->
+                <div class="bg-slate-950/40 p-3 rounded-2xl border border-slate-800/80 mb-3 space-y-3">
+                    <div class="space-y-1.5">
+                        <label class="block text-[10px] text-slate-400 font-bold uppercase tracking-wider" data-translate="flight_label">Chuyến bay</label>
+                        <div class="flex gap-2">
+                            <div class="relative flex-1">
+                                <select id="flight-select" onchange="handleFlightSelectChange(this.value)" class="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs uppercase tracking-widest text-slate-100 font-mono focus:outline-none focus:border-emerald-500 appearance-none pr-8">
+                                    <option value="VN215">VN215 - HAN ➔ SGN</option>
+                                    <option value="VJ128">VJ128 - DAD ➔ ICN</option>
+                                    <option value="QH024">QH024 - HPH ➔ PQC</option>
+                                    <option value="CUSTOM">-- Nhập mã khác... --</option>
+                                </select>
+                                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-400">
+                                    <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+                                </div>
+                            </div>
+                            <!-- Nút quét chuyến bay giả lập -->
+                            <button onclick="triggerFlightScan()" class="bg-slate-800/85 hover:bg-slate-700/85 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition text-slate-200 border border-slate-700/50" title="Quét mã vạch chuyến bay">
+                                <i data-lucide="scan" class="w-4 h-4 text-sky-400"></i>
+                                <span class="font-medium" data-translate="btn_scan">Quét</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Ô nhập tùy chọn hiển thị khi chọn CUSTOM hoặc sau khi QUÉT -->
+                    <div id="flight-custom-container" class="hidden relative animate-fadeIn">
+                        <input type="text" id="flight-custom-input" placeholder="NHẬP MÃ CHUYẾY BAY KHÁC" class="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs uppercase tracking-widest text-slate-100 font-mono focus:outline-none focus:border-emerald-500">
+                        <button onclick="cancelCustomFlight()" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300" title="Quay lại danh sách">
+                            <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+
+                    <!-- MỚI: MỤC NHẬP SỐ LƯỢNG CONTAINER -->
+                    <div class="space-y-1.5 pt-1 border-t border-slate-900/60">
+                        <label class="block text-[10px] text-slate-400 font-bold uppercase tracking-wider" data-translate="container_qty_label">Số lượng Container</label>
+                        <div class="relative">
+                            <input type="number" id="container-qty-input" oninput="checkCompletionButtonStatus()" min="1" max="99" value="3" class="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-100 font-mono focus:outline-none focus:border-emerald-500">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- BỘ CHỌN PHƯƠNG THỨC TRUYỀN TẢI -->
+                <div class="bg-slate-950/40 p-3 rounded-2xl border border-slate-800/80 mb-3 space-y-2">
+                    <div class="flex justify-between items-center">
+                        <label class="block text-[10px] text-slate-400 font-bold uppercase tracking-wider" data-translate="trans_mode_label">Phương thức truyền ảnh</label>
+                        <span class="text-[9px] text-emerald-400 font-mono bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.2 rounded font-bold" data-translate="live_async_badge">BẤT ĐỒNG BỘ LIVE</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="setTransmissionMode('realtime')" id="mode-btn-realtime" class="bg-emerald-600/25 border border-emerald-500 text-emerald-400 font-bold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition active:scale-95">
+                            <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                            <span data-translate="trans_mode_realtime">Gửi Real-time ngầm</span>
+                        </button>
+                        <button onclick="setTransmissionMode('batch')" id="mode-btn-batch" class="bg-slate-900 border border-slate-800 text-slate-400 font-bold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition active:scale-95">
+                            <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+                            <span data-translate="trans_mode_batch">Gửi hàng loạt</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- BƯỚC 2: VIEWPORT CAMERA GIẢ LẬP / CAMERA LIVE THỰC TẾ (TỶ LỆ 3:4 DỌC RỘNG RÃI) -->
+                <div class="bg-slate-950/40 rounded-2xl border border-slate-800/80 overflow-hidden flex flex-col relative mb-3 shadow-lg">
+                    
+                    <!-- Khung hình camera viewfinder -->
+                    <div id="camera-viewport" class="aspect-[3/4] bg-slate-950 relative flex flex-col items-center justify-center transition-all duration-300 overflow-hidden">
+                        
+                        <!-- CAMERA LIVE LUỒNG THỰC TẾ (WebRTC Video tag) -->
+                        <video id="webcam-stream" class="absolute inset-0 w-full h-full object-cover hidden z-0" autoplay playsinline muted></video>
+
+                        <!-- Đường lưới camera (Grid lines) -->
+                        <div class="absolute inset-4 border border-dashed border-slate-800 rounded-xl pointer-events-none flex flex-col justify-between p-3 z-10">
+                            <div class="flex justify-between">
+                                <span class="w-4 h-4 border-t-2 border-l-2 border-slate-500 rounded-tl"></span>
+                                <span class="w-4 h-4 border-t-2 border-r-2 border-slate-500 rounded-tr"></span>
+                            </div>
+                            <div class="text-[9px] text-slate-400 font-bold uppercase tracking-wider text-center bg-slate-950/85 py-1 px-3 rounded-full mx-auto" id="viewport-angle-tip" data-translate="cam_tip">
+                                CAMERA HOẠT ĐỘNG LIÊN TỤC
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="w-4 h-4 border-b-2 border-l-2 border-slate-500 rounded-bl"></span>
+                                <span class="w-4 h-4 border-b-2 border-r-2 border-slate-500 rounded-br"></span>
+                            </div>
+                        </div>
+
+                        <!-- Trạng thái live camera (Chỉ hiển thị khi chưa có webcam live hoặc ảnh chụp) -->
+                        <div id="cam-status-idle" class="text-center space-y-3 z-10 p-6">
+                            <div class="w-16 h-16 rounded-full bg-slate-900 flex items-center justify-center mx-auto text-slate-400 border border-slate-800 shadow-inner">
+                                <i data-lucide="aperture" class="w-8 h-8 text-slate-400 animate-spin" style="animation-duration: 6s;"></i>
+                            </div>
+                            <div class="space-y-1">
+                                <h4 class="text-xs font-bold text-slate-200" id="camera-title-status" data-translate="cam_idle_title">Ống Kính Quét Chốt Vật Lý</h4>
+                                <p class="text-[10px] text-slate-500 max-w-[240px] leading-relaxed mx-auto" id="camera-desc-status" data-translate="cam_idle_desc">Bạn có thể bấm chụp liên tục không cần chờ đợi. Các ảnh chụp sẽ tự động được gửi và xử lý ngầm ở hàng đợi phía dưới.</p>
+                            </div>
+                        </div>
+
+                        <!-- Hình phóng to của ảnh vừa chụp xong -->
+                        <img id="captured-image" class="absolute inset-0 w-full h-full object-cover hidden z-0" src="" alt="Lock detail">
+
+                        <!-- Hiệu ứng Shutter Flash khi bấm chụp -->
+                        <div id="camera-flash" class="absolute inset-0 bg-white opacity-0 transition-opacity duration-75 pointer-events-none z-30"></div>
+
+                        <!-- Đèn nháy đỏ nhỏ hiển thị camera đang hoạt động (Recording / Live) -->
+                        <div class="absolute top-4 right-4 bg-red-600/90 text-white text-[8px] font-bold px-1.5 py-0.5 rounded flex items-center gap-1 uppercase z-20">
+                            <span class="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span>
+                            Live
+                        </div>
+
+                        <!-- LỚP PHỦ CẢNH BÁO LỖI KHÁCH QUAN (HIỂN THỊ KHI CÓ ÍT NHẤT 1 JOB LỖI) -->
+                        <div id="lock-error-overlay" class="absolute inset-0 bg-red-950/90 hidden flex-col justify-between p-4 z-30 animate-fadeIn border-4 border-red-600 rounded-xl">
+                            <div class="flex items-center gap-2 bg-red-900/80 p-2 rounded-lg border border-red-700">
+                                <i data-lucide="shield-alert" class="w-5 h-5 text-white animate-bounce shrink-0"></i>
+                                <div class="text-left">
+                                    <h3 class="text-xs font-black text-white uppercase tracking-wider" data-translate="error_title">HỆ THỐNG DỪNG QUÉT MỚI!</h3>
+                                    <p class="text-[9px] text-red-200" data-translate="error_desc">Bắt buộc khắc phục các chốt khóa báo hỏng cơ học.</p>
+                                </div>
+                            </div>
+                            
+                            <!-- Vùng xem trước ảnh của Job lỗi đang được chọn để sửa -->
+                            <div class="flex-1 my-3 bg-black/40 rounded-lg border border-red-800/50 flex flex-col items-center justify-center p-2 relative overflow-hidden">
+                                <img id="error-preview-img" class="w-full h-full object-cover rounded opacity-80" src="" alt="Error Lock">
+                                <div class="absolute bottom-2 left-2 bg-red-600 text-white text-[8px] font-bold px-1.5 py-0.5 rounded font-mono">
+                                    <span data-translate="error_img_label_base">ẢNH LỖI HIỆN TẠI:</span> #<span id="error-job-id-display">1</span>
+                                </div>
+                            </div>
+
+                            <div class="text-center text-[10px] text-red-300 leading-snug" data-translate="error_snug">
+                                Sửa chữa chốt cửa vật lý bên ngoài, sau đó sử dụng bộ nút bấm chụp đối soát bên dưới.
+                            </div>
+                        </div>
+
+                        <!-- Trạng thái xử lý cục bộ và truyền tải ngầm -->
+                        <div id="mobile-loading-overlay" class="absolute inset-0 bg-slate-950/95 hidden flex-col items-center justify-center text-center p-4 z-45">
+                            <div class="relative flex items-center justify-center mb-3">
+                                <div class="w-12 h-12 border-4 border-emerald-500/20 border-t-emerald-500 rounded-full animate-spin"></div>
+                                <i data-lucide="package-up" class="w-5 h-5 text-emerald-400 absolute"></i>
+                            </div>
+                            <h4 class="text-xs font-bold text-emerald-400 uppercase tracking-widest mb-1" id="mobile-loading-title">ĐANG NÉN TOÀN BỘ...</h4>
+                            
+                            <!-- Bảng tiến độ nén từng tệp ảnh -->
+                            <div class="w-full max-w-[260px] bg-slate-900 border border-slate-800 rounded-lg p-2.5 text-left text-[9px] font-mono space-y-1.5 mt-2 max-h-[140px] overflow-y-auto no-scrollbar" id="compression-progress-box">
+                                <!-- JS ghi tiến trình vào đây -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- CỤM NÚT THAO TÁC CHỤP/TẢI ẢNH THƯỜNG (SẼ ẨN KHI GẶP LỖI) -->
+                    <div id="camera-controls-container" class="p-2 bg-slate-900/90 border-t border-slate-800/80 grid grid-cols-3 gap-1.5 z-10">
+                        <!-- Chụp trực tiếp bằng camera thật của máy hoặc luồng camera live webapp -->
+                        <button onclick="triggerCameraCapture()" class="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold py-3.5 px-1 rounded-xl text-[10px] flex flex-col items-center justify-center gap-1 transition shadow-lg shadow-emerald-950/40 animate-pulse" title="Chụp bằng camera thật của điện thoại hoặc webcam máy tính">
+                            <i data-lucide="camera" class="w-4.5 h-4.5"></i>
+                            <span id="btn-camera-text" data-translate="btn_camera_native">CHỤP THẬT</span>
+                        </button>
+                        <!-- Tải ảnh sẵn từ thư viện hoặc máy tính -->
+                        <button onclick="triggerFileInput()" class="bg-blue-600/20 hover:bg-blue-600/35 border border-blue-500/30 text-blue-400 active:scale-95 font-bold py-3.5 px-1 rounded-xl text-[10px] flex flex-col items-center justify-center gap-1 transition" title="Tải ảnh lên từ thư mục máy">
+                            <i data-lucide="upload-cloud" class="w-4.5 h-4.5"></i>
+                            <span data-translate="btn_upload">TẢI ẢNH LÊN</span>
+                        </button>
+                        <!-- Trình giả lập ảnh mẫu bãi bến để test nhanh -->
+                        <button onclick="captureCurrentAngleSimulated()" class="bg-amber-600/10 hover:bg-amber-600/20 active:scale-95 text-amber-400 border border-amber-500/30 py-3.5 px-1 rounded-xl text-[10px] flex flex-col items-center justify-center gap-1 transition" title="Giả lập ảnh mẫu bãi bến phục vụ test nhanh">
+                            <i data-lucide="aperture" class="w-4.5 h-4.5"></i>
+                            <span data-translate="btn_sample">ẢNH MẪU TEST</span>
+                        </button>
+                    </div>
+
+                    <!-- BỘ NÚT ĐẶC BIỆT KHI GẶP LỖI KHÓA CHỐT (BẮT BUỘC KHẮC PHỤC CHỤP LẠI TỪNG CASE) -->
+                    <div id="error-resolve-container" class="p-2.5 bg-red-950/90 border-t border-red-800/80 hidden z-10 flex flex-col gap-2">
+                        <!-- Banner hiển thị Job lỗi đang chọn -->
+                        <div class="flex justify-between items-center text-[10px] text-red-400 font-bold bg-red-950 px-2.5 py-1.5 rounded-xl border border-red-900/50 font-mono">
+                            <span><span data-translate="error_banner">SỬA CHỐT LỖI:</span> #<span id="active-error-job-id">1</span></span>
+                            <span class="text-[8px] bg-red-900 text-white px-1.5 py-0.5 rounded uppercase tracking-wider font-sans" data-translate="error_banner_badge">Yêu Cầu Chụp Sửa</span>
+                        </div>
+                        
+                        <!-- 3 nút chụp sửa chuyên dụng riêng cho Job đang kẹt -->
+                        <div class="grid grid-cols-3 gap-1.5">
+                            <button onclick="triggerCameraCapture()" class="bg-red-600 hover:bg-red-500 active:scale-95 text-white font-bold py-3 px-1 rounded-xl text-[10px] flex flex-col items-center justify-center gap-1 transition shadow-lg shadow-red-950/40">
+                                <i data-lucide="camera" class="w-4.5 h-4.5"></i>
+                                <span data-translate="btn_retake">CHỤP LẠI</span>
+                            </button>
+                            <button onclick="triggerFileInput()" class="bg-blue-600/25 hover:bg-blue-600/40 border border-blue-500/40 text-blue-400 active:scale-95 font-bold py-3 px-1 rounded-xl text-[10px] flex flex-col items-center justify-center gap-1 transition">
+                                <i data-lucide="upload-cloud" class="w-4.5 h-4.5"></i>
+                                <span data-translate="btn_reupload">TẢI LẠI</span>
+                            </button>
+                            <button onclick="captureCurrentAngleSimulated()" class="bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-400 active:scale-95 font-bold py-3 px-1 rounded-xl text-[10px] flex flex-col items-center justify-center gap-1 transition">
+                                <i data-lucide="aperture" class="w-4 h-4"></i>
+                                <span data-translate="btn_resample">MẪU SỬA ĐẠT</span>
+                            </button>
+                        </div>
+
+                        <!-- Danh sách các chốt bị hỏng để chuyển đổi khắc phục -->
+                        <div class="mt-1 pt-1.5 border-t border-red-900/30">
+                            <span class="block text-[8px] text-red-400 font-bold uppercase tracking-wider mb-1" data-translate="failed_jobs_title">Chọn chốt lỗi để sửa & chụp lại:</span>
+                            <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1" id="failed-jobs-tabs">
+                                <!-- JS sẽ render các tab dạng: [#1] [#3] -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- DANH SÁCH REVIEW LÔ ẢNH CHỤP (CHỈ HIỂN THỊ KHI CHỌN CHẾ ĐỘ BATCH) -->
+                <div id="batch-review-section" class="hidden mb-3 space-y-1.5 animate-fadeIn">
+                    <div class="flex justify-between items-center px-1">
+                        <span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider" data-translate="batch_title">Hàng chờ gửi (Batch List)</span>
+                        <span id="batch-count-badge" class="text-[9px] bg-slate-850 px-2 py-0.5 rounded text-slate-400 font-bold font-mono">0 ảnh</span>
+                    </div>
+                    <div class="flex items-center gap-2 overflow-x-auto pb-2 pt-1 no-scrollbar" id="batch-photo-queue">
+                        <!-- Render các thumbnail ảnh nằm tạm chờ gửi -->
+                    </div>
+                </div>
+
+                <!-- TIẾN TRÌNH XỬ LÝ CHẠY NGẦM BẤT ĐỒNG BỘ -->
+                <div class="mb-3 space-y-1.5" id="async-queue-section">
+                    <div class="flex justify-between items-center px-1">
+                        <span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider flex items-center gap-1">
+                            <i data-lucide="activity" class="w-3.5 h-3.5 text-emerald-400 animate-pulse"></i> <span data-translate="process_title">Tiến trình xử lý</span>
+                        </span>
+                        <span id="async-count-badge" class="text-[9px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded font-bold" data-translate="job_all_done">Mọi chốt đã xong</span>
+                    </div>
+
+                    <!-- Danh sách các tiến trình xử lý cuộn dọc -->
+                    <div class="space-y-2 max-h-[160px] overflow-y-auto no-scrollbar pr-1" id="async-jobs-container">
+                        <!-- JS Render danh sách các tiến trình ngầm tại đây -->
+                        <div class="text-slate-600 text-[10px] italic py-3 text-center bg-slate-950/30 rounded-xl border border-slate-900 border-dashed">
+                            Chưa có ảnh nào được gửi. Hãy bấm chụp hoặc tải ảnh để khởi tạo luồng ngầm!
+                        </div>
+                    </div>
+                </div>
+
+                <!-- BƯỚC 3: HIỂN THỊ KẾT QUẢ ĐÓNG/MỞ SAU KHI GỬI (DÙNG CHO BATCH SUMMARY) -->
+                <div id="mobile-result-badge" class="hidden p-3.5 text-center font-black text-xs uppercase tracking-widest border-2 rounded-2xl transition-all duration-300 mb-3 animate-fadeIn">
+                    <!-- JS ghi kết quả vào đây -->
+                </div>
+
+                <!-- NÚT GỬI TOÀN BỘ HỒ SƠ ẢNH (CHỈ DÙNG CHO CHẾ ĐỘ BATCH) -->
+                <div id="batch-submit-container" class="mb-2 hidden">
+                    <button id="btn-submit" disabled onclick="handlePrimarySubmitAction()" class="w-full opacity-40 bg-slate-800 text-slate-500 font-black py-4 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-all duration-300 cursor-not-allowed">
+                        <i data-lucide="send" class="w-4.5 h-4.5"></i> <span data-translate="batch_btn_text_raw">GỬI HÀNG LOẠT LÔ ẢNH CHỐT</span>
+                    </button>
+                </div>
+
+            </div>
+
+            <!-- MỚI: THANH ĐÁY CỐ ĐỊNH CHỨA NÚT HOÀN THÀNH QUY TRÌNH (STICKY BOTTOM BAR - FLOATING) - MẶC ĐỊNH ẨN (hidden) -->
+            <div id="sticky-bottom-bar" class="absolute bottom-0 inset-x-0 bg-slate-900/95 border-t border-slate-800/80 p-4 pb-6 md:pb-8 backdrop-blur-md z-30 flex flex-col gap-2 hidden">
+                <button id="btn-complete" disabled onclick="completeProcess()" class="w-full opacity-40 bg-slate-800 text-slate-500 font-black py-4 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-all duration-300 cursor-not-allowed">
+                    <i data-lucide="check-circle" class="w-4.5 h-4.5"></i> <span id="btn-complete-text" data-translate="complete_btn_no_data">CHƯA CÓ DỮ LIỆU CHỤP</span>
+                </button>
+                
+                <!-- Thanh Home Bar của iPhone giả lập trong cụm Sticky -->
+                <div class="hidden md:block w-32 h-1.5 bg-slate-700/50 rounded-full mx-auto mt-2"></div>
+            </div>
+            
+        </div>
+    </main>
+
+    <!-- THẺ CANVAS ẨN PHỤC VỤ CHỤP FRAME TỪ CAMERA DÒNG VIDEO LIVE -->
+    <canvas id="hidden-video-canvas" class="hidden"></canvas>
+
+    <!-- INPUT FILE ẨN ĐỂ TRIGGER CAMERA VÀ FILE EXPLORER THẬT -->
+    <input type="file" id="real-camera-input" accept="image/*" capture="environment" class="hidden" onchange="handleRealImageInput(event)">
+    <input type="file" id="real-file-input" accept="image/*" class="hidden" onchange="handleRealImageInput(event)">
+
+    <!-- BẢNG ĐIỀU KHIỂN MÔ PHỎNG TRUNG TÂM (PC QUẢN LÝ & CẤU HÌNH SERVER AI) -->
+    <section class="w-full bg-slate-900 border-t border-slate-800 p-4">
+        <div class="max-w-xl mx-auto space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                <div class="flex items-center gap-1.5">
+                    <i data-lucide="terminal" class="w-4 h-4 text-amber-500"></i>
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300" data-translate="pc_title">Bảng Giả Lập Điều Hành Từ Xa (PC Quản lý)</h3>
+                </div>
+                <span class="text-[10px] bg-slate-800 px-2 py-0.5 rounded text-slate-400 font-mono">Simulate Center</span>
+            </div>
+
+            <!-- Các nút kiểm soát kịch bản nhanh -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                
+                <!-- Mô phỏng Quản lý điều hành đè lệnh thủ công bằng mắt -->
+                <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 text-xs space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] text-amber-400 font-bold uppercase flex items-center gap-1">
+                            <i data-lucide="eye" class="w-3.5 h-3.5"></i> <span data-translate="pc_verify">Duyệt từ xa (Verify)</span>
+                        </span>
+                        <span id="remote-notify-badge" class="text-[9px] bg-slate-850 text-slate-500 px-1.5 py-0.2 rounded font-mono" data-translate="pc_verify_status">Chờ tín hiệu</span>
+                    </div>
+                    
+                    <p class="text-[10px] text-slate-500 leading-snug" data-translate="pc_verify_desc">Nếu hình ảnh gửi lên bị mờ hoặc lóa nắng khiến Server AI phân vân, điều phối viên sẽ nhìn ảnh trên PC để xác minh mắt và bấm đè lệnh giải phóng cho Job bị kẹt:</p>
+                    
+                    <div class="grid grid-cols-2 gap-2">
+                        <button id="sim-btn-open" disabled onclick="simulateRemoteDecision('OPEN')" class="opacity-40 bg-emerald-600/20 hover:bg-emerald-500 text-emerald-400 hover:text-white p-2 rounded-lg text-[10px] font-bold transition flex items-center justify-center gap-1 cursor-pointer active:scale-95 shadow-md shadow-emerald-950/40">
+                            <i data-lucide="lock-open" class="w-3.5 h-3.5"></i> <span data-translate="btn_pc_open">Đè lệnh: MỞ</span>
+                        </button>
+                        <button id="sim-btn-lock" disabled onclick="simulateRemoteDecision('LOCKED')" class="opacity-40 bg-red-600/20 hover:bg-red-600 text-red-400 hover:text-white p-2 rounded-lg text-[10px] font-bold transition flex items-center justify-center gap-1 cursor-pointer active:scale-95 shadow-md shadow-red-950/40">
+                            <i data-lucide="lock" class="w-3.5 h-3.5"></i> <span data-translate="btn_pc_lock">Đè lệnh: KHÓA</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Thống kê trạng thái Server AI trung tâm -->
+                <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 text-xs flex flex-col justify-between gap-3">
+                    <div>
+                        <span class="text-[11px] text-blue-400 font-bold uppercase block mb-1" data-translate="pc_config_title">Cấu hình mô phỏng Server AI trung tâm</span>
+                        
+                        <!-- Cấu hình độ sắc nét giả lập cho các tệp ảnh truyền lên Server -->
+                        <div class="space-y-1 mt-1.5">
+                            <label class="block text-[9px] text-slate-400" data-translate="pc_config_label">Trạng thái phân tích chất lượng ảnh gửi tới:</label>
+                            <select id="sim-quality-selector" onchange="updateSimulatedQuality(this.value)" class="w-full bg-slate-900 border border-slate-800 rounded px-1.5 py-1 text-[10px] text-slate-200 focus:outline-none">
+                                <option value="clear">Server AI tự nhận diện tốt (Ảnh rõ nét ➔ AI trả về PASS)</option>
+                                <option value="blurry">Server AI phân vân (Ảnh mờ/lóa nắng ➔ AI trả về PENDING)</option>
+                                <option value="locked_error">Server AI phát hiện LỖI chốt khóa (AI trả về FAIL)</option>
+                                <option value="network_error">Mô phỏng lỗi mạng (Gửi thất bại ➔ Trạng thái FAILED để thử lại)</option>
+                            </select>
+                        </div>
+
+                        <div class="space-y-1 text-[9px] text-slate-500 font-mono mt-2">
+                            <div class="flex justify-between"><span data-translate="pc_stat_payload">Gói dữ liệu nhận:</span><span class="text-slate-200 font-bold" id="server-stats-payload">0 ảnh</span></div>
+                            <div class="flex justify-between"><span data-translate="pc_stat_verify">Các ca cần Verify:</span><span class="text-amber-400 font-bold" id="server-stats-blurry">0 (Thông suốt)</span></div>
+                        </div>
+                    </div>
+                    
+                    <div class="text-[9px] bg-blue-500/10 border border-blue-500/20 rounded p-1.5 text-blue-300 flex items-center gap-1.5">
+                        <i data-lucide="info" class="w-3.5 h-3.5 shrink-0"></i>
+                        <span>Server xử lý đa luồng đồng thời các ảnh chốt gửi lên bất đồng bộ từ các máy khách.</span>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </section>
+
+    <!-- KỊCH BẢN JAVASCRIPT ĐIỀU HƯỚNG MÔ PHỎNG -->
+    <script>
+        // --- KHAI BÁO BIẾN TOÀN CỤC & HẰNG SỐ ---
+        let currentLang = 'vi';
+        let transmissionMode = 'realtime';
+        let batchImages = [];
+        let asyncJobs = [];
+        let jobCounter = 0;
+        let isLockedByError = false;
+        let activeRetakeJobId = null; 
+        let localStream = null;
+        let isWebcamLive = false;
+
+        // Database ảnh mẫu chốt khóa dùng để giả lập hiển thị
+        const MOCK_IMAGES = {
+            clear: [
+                "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=400&q=80",
+                "https://images.unsplash.com/photo-1518241353330-0f7941c2d9b5?auto=format&fit=crop&w=400&q=80"
+            ],
+            blurry: [
+                "https://images.unsplash.com/photo-1578575437130-527eed3abbec?auto=format&fit=crop&w=400&q=80",
+                "https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=400&q=80"
+            ]
+        };
+
+        // --- HÀM TRỢ GIÚP TIỆN ÍCH ---
+        function updateClientLog(text) {
+            console.log("Hệ thống:", text);
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById("toast-msg");
+            const toastText = document.getElementById("toast-text");
+            if (toastText && toast) {
+                toastText.innerText = message;
+                toast.classList.remove("hidden");
+                toast.classList.add("flex", "animate-fadeIn");
+                
+                setTimeout(() => {
+                    toast.classList.add("hidden");
+                    toast.classList.remove("flex", "animate-fadeIn");
+                }, 2500);
+            }
+        }
+
+        function updateSimulatedQuality(val) {
+            updateClientLog(`Môi trường giả lập: Gói ảnh tiếp theo gửi lên Server sẽ được coi là: ${val === 'clear' ? 'Chuẩn nét' : (val === 'blurry' ? 'Mờ / Lóa' : (val === 'network_error' ? 'Lỗi mạng' : 'Lỗi chốt'))}`);
+        }
+
+        // HIỆU ỨNG NHÁY CHỚP CAMERA (SHUTTER EFFECT)
+        function shutterEffect() {
+            const flash = document.getElementById("camera-flash");
+            if (flash) {
+                flash.classList.remove("opacity-0");
+                flash.classList.add("opacity-95");
+                setTimeout(() => {
+                    flash.classList.add("opacity-0");
+                    flash.classList.remove("opacity-95");
+                }, 75);
+            }
+        }
+
+        // Khởi tạo Lucide Icons ban đầu
+        lucide.createIcons();
+
+        // BẢNG ĐIỀU PHỐI DỊCH THUẬT SONG NGỮ CHI TIẾT
+        const TRANSLATIONS = {
+            vi: {
+                title: "GIÁM SÁT CHỐT KHÓA",
+                sub_title: "Smart Gate Mobile",
+                flight_label: "Chuyến bay",
+                container_qty_label: "Số lượng Container",
+                flight_term: "Chuyến bay:",
+                custom_flight_placeholder: "NHẬP MÃ CHUYẾN BAY KHÁC",
+                trans_mode_label: "Phương thức truyền ảnh",
+                trans_mode_realtime: "Gửi Real-time ngầm",
+                trans_mode_batch: "Gửi hàng loạt",
+                live_async_badge: "BẤT ĐỒNG BỘ LIVE",
+                cam_tip: "CAMERA HOẠT ĐỘNG LIÊN TỤC",
+                cam_idle_title: "Ống Kính Quét Chốt Vật Lý",
+                cam_idle_desc: "Bạn có thể bấm chụp liên tục không cần chờ đợi. Các ảnh chụp sẽ tự động được gửi và xử lý ngầm ở hàng đợi phía dưới.",
+                cam_idle_title_sim: "Hệ thống giả lập Camera",
+                cam_idle_desc_sim: "Trình duyệt không phát hiện camera live. Bạn hãy bấm 'ẢNH MẪU TEST' hoặc 'TẢI ẢNH LÊN' để tiến hành demo.",
+                btn_camera_live: "BẤM CHỤP NGAY",
+                btn_camera_native: "CHỤP THẬT",
+                btn_upload: "TẢI ẢNH LÊN",
+                btn_sample: "ẢNH MẪU TEST",
+                btn_scan: "Quét",
+                error_title: "HỆ THỐNG DỪNG QUÉT MỚI!",
+                error_desc: "Bắt buộc khắc phục các chốt khóa báo hỏng cơ học.",
+                error_img_label_base: "ẢNH LỖI HIỆN TẠI:",
+                error_snug: "Sửa chữa chốt cửa vật lý bên ngoài, sau đó sử dụng bộ nút bấm chụp đối soát bên dưới.",
+                error_banner: "SỬA CHỐT LỖI:",
+                error_banner_badge: "Yêu Cầu Chụp Sửa",
+                btn_retake: "CHỤP LẠI",
+                btn_reupload: "TẢI LẠI",
+                btn_resample: "MẪU SỬA ĐẠT",
+                failed_jobs_title: "Chọn chốt lỗi để sửa & chụp lại:",
+                batch_title: "Hàng chờ gửi (Batch List)",
+                process_title: "Tiến trình xử lý",
+                job_all_done: "Mọi chốt đã xong",
+                summary_title: "AI TỔNG KẾT BÁO CÁO",
+                summary_uld_title: "Thùng ULD đã qua AI đối soát:",
+                summary_ok: "HỢP LỆ 100%",
+                summary_desc: "AI đã xác nhận mọi chốt khóa đạt chuẩn an toàn, đồng bộ báo cáo hoàn thành về Phòng Điều Hành.",
+                btn_new_flight: "BẮT ĐẦU CHUYẾN BAY MỚI",
+                complete_btn_complete: "XÁC NHẬN HOÀN THÀNH CHỤP",
+                complete_btn_no_data: "HOÀN THÀNH CHỤP (Chưa có ảnh)",
+                complete_btn_waiting: "CHỜ ĐỐI SOÁT XONG",
+                job_processing: "chốt đang xử lý..."
+            },
+            ja: {
+                title: "シールロック監視",
+                sub_title: "スマートゲートモバイル",
+                flight_label: "運航便",
+                container_qty_label: "コンテナ数量",
+                flight_term: "運航便名:",
+                custom_flight_placeholder: "別の便名を入力してください",
+                trans_mode_label: "写真転送方式",
+                trans_mode_realtime: "即時送信",
+                trans_mode_batch: "一括送信",
+                live_async_badge: "ライブ非同期",
+                cam_tip: "カメラ連続稼働中",
+                cam_idle_title: "連続撮影ファインダー",
+                cam_idle_desc: "待たずに連続撮影が可能です。撮影した写真は自動的に送信され、下のキューでバックグラウンド処理されます。",
+                cam_idle_title_sim: "カメラシミュレーター",
+                cam_idle_desc_sim: "ライブカメラが検出されません。「サンプル画像」または「画像をアップロード」を押してデモを進めてください。",
+                btn_camera_live: "今すぐ撮影",
+                btn_camera_native: "カメラ撮影",
+                btn_upload: "アップロード",
+                btn_sample: "サンプル画像",
+                btn_scan: "スキャン",
+                error_title: "新規スキャン停止中！",
+                error_desc: "破損したシールロック of 物理的な修正が必要です。",
+                error_img_label_base: "現在のエラー画像:",
+                error_snug: "外側のシールロックを物理的に修理し、下の再撮影ボタンを使用してください。",
+                error_banner: "エラー修正中:",
+                error_banner_badge: "再撮影が必要",
+                btn_retake: "再撮影",
+                btn_reupload: "再アップロード",
+                btn_resample: "修正済サンプル",
+                failed_jobs_title: "修正・再撮影するエラーを選択してください:",
+                batch_title: "送信待ちリスト",
+                process_title: "処理プロセス",
+                job_all_done: "すべての処理が完了",
+                summary_title: "AI レポート集計",
+                summary_uld_title: "AI照合済みのULDコンテナ一覧:",
+                summary_ok: "100% 適格",
+                summary_desc: "すべてのシールロックが安全基準を満たしていることをAIが確認し、運行管理室に完了レポートを同期しました。",
+                btn_new_flight: "新規フライトを開始",
+                complete_btn_complete: "撮影完了を確認",
+                complete_btn_no_data: "撮影完了 (画像なし)",
+                complete_btn_waiting: "判定完了待機中",
+                job_processing: "件のシールロックを処理中..."
+            }
+        };
+
+        // HÀM CHUYỂN ĐỔI NGÔN NGỮ ĐỘNG
+        function toggleLanguage() {
+            currentLang = (currentLang === 'vi') ? 'ja' : 'vi';
+            
+            // Cập nhật text nút bấm
+            document.getElementById("lang-btn-text").innerText = currentLang === 'vi' ? "VI / JP" : "JP / VI";
+            
+            // Cập nhật toàn bộ thẻ có thuộc tính data-translate
+            document.querySelectorAll("[data-translate]").forEach(el => {
+                const key = el.getAttribute("data-translate");
+                if (TRANSLATIONS[currentLang][key]) {
+                    el.innerHTML = TRANSLATIONS[currentLang][key];
+                }
+            });
+
+            // Cập nhật placeholder
+            const customInput = document.getElementById("flight-custom-input");
+            if (customInput) {
+                customInput.placeholder = TRANSLATIONS[currentLang].custom_flight_placeholder;
+            }
+
+            // Đồng bộ hoá select dropdowns
+            translateSelectDropdowns();
+
+            // Cập nhật camera text
+            updateWebcamText();
+
+            // Re-render
+            renderAsyncJobsQueue();
+            renderBatchQueue();
+            checkSubmitButtonStatus();
+            checkGlobalErrorState();
+            
+            showToast(currentLang === 'vi' ? "Đã chuyển sang Tiếng Việt" : "日本語に切り替えました");
+            lucide.createIcons();
+        }
+
+        // HÀM THIẾT LẬP PHƯƠNG THỨC TRUYỀN TẢI
+        function setTransmissionMode(mode) {
+            if (isLockedByError) {
+                showToast(currentLang === 'vi' ? "Hệ thống đang dừng quét! Vui lòng khắc phục lỗi chốt hiện tại trước." : "スキャン停止中！エラー chốt を先に物理修理してください。");
+                return;
+            }
+
+            transmissionMode = mode;
+            
+            const btnRealtime = document.getElementById("mode-btn-realtime");
+            const btnBatch = document.getElementById("mode-btn-batch");
+            const batchSection = document.getElementById("batch-review-section");
+            const batchSubmitContainer = document.getElementById("batch-submit-container");
+            const asyncSection = document.getElementById("async-queue-section");
+            const mobileResult = document.getElementById("mobile-result-badge");
+
+            // Reset kết quả phân tích cũ
+            if (mobileResult) {
+                mobileResult.className = "hidden p-3.5 text-center font-black text-xs uppercase tracking-widest border-2 rounded-2xl transition-all duration-300 mb-3 animate-fadeIn";
+            }
+
+            if (mode === 'realtime') {
+                if (btnRealtime) btnRealtime.className = "bg-emerald-600/25 border border-emerald-500 text-emerald-400 font-bold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition active:scale-95";
+                if (btnBatch) btnBatch.className = "bg-slate-900 border border-slate-800 text-slate-400 font-bold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition active:scale-95";
+                if (batchSection) batchSection.classList.add("hidden");
+                if (batchSubmitContainer) batchSubmitContainer.classList.add("hidden");
+                if (asyncSection) asyncSection.classList.remove("hidden");
+                updateClientLog(currentLang === 'vi' ? "Đã kích hoạt chế độ <strong>Gửi Real-time ngầm</strong>. Bấm chụp liên tiếp, ảnh sẽ đẩy đi lập tức." : "<strong>即時送信</strong>モードが有効になりました。連続撮影すると、画像は即座に送信されます。");
+            } else {
+                if (btnRealtime) btnRealtime.className = "bg-slate-900 border border-slate-800 text-slate-400 font-bold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition active:scale-95";
+                if (btnBatch) btnBatch.className = "bg-emerald-600/25 border border-emerald-500 text-emerald-400 font-bold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition active:scale-95";
+                if (batchSection) batchSection.classList.remove("hidden");
+                if (batchSubmitContainer) batchSubmitContainer.classList.remove("hidden");
+                if (asyncSection) asyncSection.classList.add("hidden");
+                updateClientLog(currentLang === 'vi' ? "Đã kích hoạt chế độ <strong>Gửi hàng loạt (Batch)</strong>. Tích lũy ảnh rồi bấm nút Gửi hàng loạt ở đáy trang." : "<strong>一括送信</strong>モードが有効になりました。画像を蓄積し、下部の一括送信ボタンを押してください。");
+                renderBatchQueue();
+            }
+
+            renderState();
+        }
+
+        // BIÊN DỊCH CÁC DROP-DOWN TĨNH
+        function translateSelectDropdowns() {
+            const simSelector = document.getElementById("sim-quality-selector");
+            if (simSelector) {
+                simSelector.options[0].text = currentLang === 'vi' ? "Server AI tự nhận diện tốt (Ảnh rõ nét ➔ AI trả về PASS)" : "AI判定良好 (鮮明画像 ➔ PASS判定)";
+                simSelector.options[1].text = currentLang === 'vi' ? "Server AI phân vân (Ảnh mờ/lóa nắng ➔ AI trả về PENDING)" : "AI判定保留 (ボケ・逆光画像 ➔ PENDING判定)";
+                simSelector.options[2].text = currentLang === 'vi' ? "Server AI phát hiện LỖI chốt khóa (AI trả về FAIL)" : "AI異常検出 (破損・ロック異常 ➔ FAIL判定)";
+                simSelector.options[3].text = currentLang === 'vi' ? "Mô phỏng lỗi mạng (Gửi thất bại ➔ Trạng thái FAILED để thử lại)" : "通信エラー模擬 (送信失敗 ➔ FAILED状態・再試行可)";
+            }
+            const flightSelect = document.getElementById("flight-select");
+            if (flightSelect) {
+                flightSelect.options[3].text = currentLang === 'vi' ? "-- Nhập mã khác... --" : "-- 別の便名を入力... --";
+            }
+        }
+
+        // KÍCH HOẠT HỆ THỐNG CAMERA LIVE THỜI GIAN THỰC QUA WEBRTC
+        async function initRealWebcamStream() {
+            const videoEl = document.getElementById("webcam-stream");
+            const camIdle = document.getElementById("cam-status-idle");
+            const camTitleStatus = document.getElementById("camera-title-status");
+            const camDescStatus = document.getElementById("camera-desc-status");
+            const btnCamText = document.getElementById("btn-camera-text");
+
+            try {
+                // Thử yêu cầu truy cập camera sau của thiết bị
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: "environment" },
+                    audio: false
+                });
+
+                localStream = stream;
+                videoEl.srcObject = stream;
+                videoEl.classList.remove("hidden");
+                
+                isWebcamLive = true;
+                
+                // Cập nhật giao diện phụ
+                if (camIdle) camIdle.classList.add("hidden");
+                
+                updateWebcamText();
+                updateClientLog("Camera trực tiếp hoạt động!");
+            } catch (err) {
+                // Nếu bị từ chối hoặc không có webcam, tự động chuyển về chế độ giả lập ngắm
+                console.warn("Không kết nối được Webcam (Có thể do thiết bị không có camera hoặc thiếu SSL):", err);
+                isWebcamLive = false;
+                videoEl.classList.add("hidden");
+                if (camIdle) camIdle.classList.remove("hidden");
+                
+                updateWebcamText();
+            }
+        }
+
+        // CẬP NHẬT TRẠNG THÁI NGÔN NGỮ CAMERA TEXT
+        function updateWebcamText() {
+            const camTitleStatus = document.getElementById("camera-title-status");
+            const camDescStatus = document.getElementById("camera-desc-status");
+            const btnCamText = document.getElementById("btn-camera-text");
+            
+            if (isWebcamLive) {
+                if (btnCamText) btnCamText.innerText = TRANSLATIONS[currentLang].btn_camera_live;
+            } else {
+                if (camTitleStatus) camTitleStatus.innerText = TRANSLATIONS[currentLang].cam_idle_title_sim;
+                if (camDescStatus) camDescStatus.innerText = TRANSLATIONS[currentLang].cam_idle_desc_sim;
+                if (btnCamText) btnCamText.innerText = TRANSLATIONS[currentLang].btn_camera_native;
+            }
+        }
+
+        // BẬT CAMERA THẬT CỦA THIẾT BỊ (NATIVE CAMERA INPUT FALLBACK)
+        function triggerCameraInput() {
+            const cameraInput = document.getElementById("real-camera-input");
+            if (cameraInput) {
+                cameraInput.click();
+            }
+        }
+
+        // BẬT TRÌNH TRÍCH XUẤT TỆP CỦA THIẾT BỊ (NATIVE FILE INPUT)
+        function triggerFileInput() {
+            const fileInput = document.getElementById("real-file-input");
+            if (fileInput) {
+                fileInput.click();
+            }
+        }
+
+        // ĐIỀU PHỐI NÚT "CHỤP THẬT" (NẾU CAMERA LIVE BẬT THÌ CHỤP LUÔN, NẾU CHƯA THÌ GỌI CAMERA MẶC ĐỊNH)
+        function triggerCameraCapture() {
+            if (isWebcamLive) {
+                captureFrameFromWebcam();
+            } else {
+                triggerCameraInput();
+            }
+        }
+
+        // CHỤP ẢNH TỪ LUỒNG CAMERA LIVE WEBRTC (KHÔNG CẦN THOÁT KHỎI WEB)
+        function captureFrameFromWebcam() {
+            const videoEl = document.getElementById("webcam-stream");
+            const canvas = document.getElementById("hidden-video-canvas");
+            const ctx = canvas.getContext("2d");
+
+            if (!videoEl || !canvas || !ctx) return;
+
+            // Thiết lập kích thước canvas bằng luồng video để đảm bảo tỷ lệ
+            canvas.width = videoEl.videoWidth || 640;
+            canvas.height = videoEl.videoHeight || 480;
+
+            // Vẽ frame video hiện tại lên canvas ngầm
+            ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+
+            // Xuất tệp tin ảnh dạng base64
+            const imgDataUrl = canvas.toDataURL("image/jpeg", 0.85);
+            const qualityType = document.getElementById("sim-quality-selector").value;
+
+            shutterEffect();
+
+            if (isLockedByError) {
+                // Ghi đè sửa đổi lỗi cho Job đang được chọn
+                overwriteFailedJobPhoto(activeRetakeJobId, imgDataUrl, qualityType);
+                return;
+            }
+
+            if (transmissionMode === 'realtime') {
+                createNewAsyncJob(imgDataUrl, qualityType, `Live_Webcam_#`);
+            } else {
+                batchImages.push({
+                    image: imgDataUrl,
+                    quality: qualityType
+                });
+                renderBatchQueue();
+                renderState();
+                showToast(currentLang === 'vi' ? "Đã xếp ảnh vào hàng chờ." : "送信待ちリストに追加しました。");
+            }
+        }
+
+        // CHỤP GÓC ĐỘ GIẢ LẬP (MẪU BÃI BẾN CÓ SẴN ĐỂ TEST NHANH)
+        function captureCurrentAngleSimulated() {
+            const qualityType = document.getElementById("sim-quality-selector").value;
+
+            // Lấy ảnh mẫu ngẫu nhiên từ database mô phỏng theo chế độ Clear hay Blurry
+            const randomImgList = MOCK_IMAGES[qualityType] || MOCK_IMAGES['clear'];
+
+            const targetSrc = randomImgList[Math.floor(Math.random() * randomImgList.length)];
+
+            shutterEffect();
+
+            if (isLockedByError) {
+                // Ghi đè ảnh giả lập khắc phục chốt hỏng cho Job đang chọn
+                overwriteFailedJobPhoto(activeRetakeJobId, targetSrc, qualityType);
+                return;
+            }
+
+            if (transmissionMode === 'realtime') {
+                createNewAsyncJob(targetSrc, qualityType, `Mẫu_${qualityType === 'clear'?'Rõ':'Mờ'}`);
+            } else {
+                batchImages.push({
+                    image: targetSrc,
+                    quality: qualityType
+                });
+                renderBatchQueue();
+                renderState();
+                showToast(currentLang === 'vi' ? "Đã xếp ảnh vào hàng chờ gửi." : "一括送信のキューに追加しました。");
+            }
+        }
+
+        // HÀM SINH NGẪU NHIÊN MÃ THÙNG ULD GIẢ LẬP KHI SERVER XỬ LÝ
+        function generateULDCode() {
+            const prefixes = ["AKE", "AKH", "DPE", "ALF", "AAP"];
+            const randomPrefix = prefixes[Math.floor(Math.random() * prefixes.length)];
+            const randomDigits = Math.floor(10000 + Math.random() * 90000);
+            return `${randomPrefix}${randomDigits}VN`;
+        }
+
+        // Trả về danh sách các Job đang kẹt ở trạng thái LỖI (Sử dụng trạng thái FAIL của AI)
+        function getFailedJobs() {
+            return asyncJobs.filter(j => j.aiResult === 'FAIL');
+        }
+
+        // KIỂM TRA TRẠNG THÁI LỖI TOÀN CỤC ĐỂ ĐIỀU PHỐI LAYOUT CHỤP LẠI
+        function checkGlobalErrorState() {
+            const failedJobs = getFailedJobs();
+            const mobileResult = document.getElementById("mobile-result-badge");
+
+            if (failedJobs.length > 0) {
+                isLockedByError = true;
+                
+                // Nếu chưa gán hoặc Job lỗi cũ đã được giải phóng, lấy Job lỗi đầu tiên làm tiêu điểm chụp lại
+                if (activeRetakeJobId === null || !failedJobs.some(j => j.id === activeRetakeJobId)) {
+                    activeRetakeJobId = failedJobs[0].id;
+                }
+
+                // Hiển thị Overlay đỏ và cụm nút Khắc phục đặc thù
+                document.getElementById("lock-error-overlay").classList.remove("hidden");
+                document.getElementById("camera-controls-container").classList.add("hidden");
+                document.getElementById("error-resolve-container").classList.remove("hidden");
+                
+                // Đồng bộ hóa thông tin xe lỗi lên Viewfinder để nhân viên nhận diện đối chiếu
+                const activeJob = asyncJobs.find(j => j.id === activeRetakeJobId);
+                if (activeJob) {
+                    document.getElementById("error-preview-img").src = activeJob.image;
+                    document.getElementById("error-job-id-display").innerText = activeJob.id;
+                    document.getElementById("active-error-job-id").innerText = activeJob.id;
+                }
+
+                // Vô hiệu hóa nút gửi Batch nếu đang ở tab Batch
+                const submitBtn = document.getElementById("btn-submit");
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.className = "w-full opacity-40 bg-slate-800 text-slate-500 font-black py-4 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-all duration-300 cursor-not-allowed";
+                    submitBtn.innerHTML = `<i data-lucide="shield-alert" class="w-4.5 h-4.5"></i> ` + (currentLang === 'vi' ? 'HỆ THỐNG ĐANG BỊ KHÓA' : 'システムロック中');
+                }
+
+                // Cập nhật nhãn cảnh báo lên máy chủ mô phỏng
+                document.getElementById("server-stats-blurry").innerText = failedJobs.length + (currentLang === 'vi' ? ' ca lỗi (FAIL)' : ' 件のエラー (FAIL)');
+
+                // Vẽ các tab để nhân viên chọn chuyển đổi giữa các xe/Job lỗi
+                renderFailedJobsTabs();
+            } else {
+                // ĐÃ KHẮC PHỤC SẠCH SẼ TOÀN BỘ LỖI -> GIẢI PHÓNG TOÀN DIỆN!
+                if (isLockedByError) {
+                    isLockedByError = false;
+                    activeRetakeJobId = null;
+
+                    document.getElementById("lock-error-overlay").classList.add("hidden");
+                    document.getElementById("camera-controls-container").classList.remove("hidden");
+                    document.getElementById("error-resolve-container").classList.add("hidden");
+
+                    // Trả Viewfinder chính về trạng thái bình thường
+                    renderState();
+
+                    if (mobileResult) {
+                        mobileResult.className = "hidden p-3.5 text-center font-black text-xs uppercase tracking-widest border-2 rounded-2xl transition-all duration-300 mb-3 animate-fadeIn";
+                    }
+
+                    showToast(currentLang === 'vi' ? "Tuyệt vời! Tất cả các chốt lỗi đã được khắc phục hoàn toàn." : "素晴らしい！すべてのエラーロックが物理的に修正されました。");
+                    updateClientLog("Hệ thống đã được giải phóng thông suốt.");
+                    document.getElementById("server-stats-blurry").innerText = "0 (Thông suốt)";
+                }
+            }
+            lucide.createIcons();
+        }
+
+        // Vẽ danh sách các tab Job lỗi dạng để click chọn nhanh (Rút gọn chỉ còn #id)
+        function renderFailedJobsTabs() {
+            const tabsContainer = document.getElementById("failed-jobs-tabs");
+            if (!tabsContainer) return;
+
+            const failedJobs = getFailedJobs();
+            tabsContainer.innerHTML = "";
+
+            failedJobs.forEach(job => {
+                const isActive = job.id === activeRetakeJobId;
+                const activeClasses = isActive 
+                    ? "bg-red-600 text-white border-red-500 ring-2 ring-red-500/35" 
+                    : "bg-slate-900 text-red-400 border-red-950 hover:bg-red-950/30";
+
+                const tab = document.createElement("button");
+                tab.className = `shrink-0 px-2.5 py-1 text-[9px] font-black font-mono border rounded-lg transition-all active:scale-95 ${activeClasses}`;
+                tab.innerHTML = `#${job.id}`;
+                tab.onclick = () => selectActiveErrorJob(job.id);
+                tabsContainer.appendChild(tab);
+            });
+        }
+
+        // Chọn Job lỗi cụ thể để xử lý chụp khắc phục
+        function selectActiveErrorJob(jobId) {
+            activeRetakeJobId = jobId;
+            checkGlobalErrorState();
+            updateClientLog(`Đang xem & khắc phục lỗi chốt cửa cho mã #${jobId}.`);
+        }
+
+        // Ghi đè ảnh chốt mới chụp sửa đổi cho Job bị hỏng chốt
+        function overwriteFailedJobPhoto(jobId, imgData, quality) {
+            const job = asyncJobs.find(j => j.id === jobId);
+            if (!job) return;
+
+            job.image = imgData;
+            // Khắc phục thì mặc định chất lượng tốt, trừ khi môi trường giả lập cố tình hỏng tiếp
+            job.quality = quality === 'locked_error' ? 'clear' : quality; 
+            job.status = 'Pending'; // Reset về Pending để truyền tải lại
+            job.progress = 0;
+            job.aiResult = 'PENDING';
+
+            // Cập nhật lại UI hiển thị viewfinder lỗi tức thì
+            const errorPreviewImg = document.getElementById("error-preview-img");
+            if (errorPreviewImg) errorPreviewImg.src = imgData;
+
+            updateClientLog(`Đang gửi lại ảnh đối soát chốt đã khắc phục cho mã #${jobId}...`);
+            renderAsyncJobsQueue();
+            
+            // Chạy lại chu trình đối soát ngầm cho riêng Job này
+            processAsyncJob(jobId);
+            
+            // Cập nhật nhanh trạng thái lỗi toàn cục
+            setTimeout(() => {
+                checkGlobalErrorState();
+                checkSubmitButtonStatus(); // Đảm bảo trạng thái nút hoàn thành được cập nhật
+            }, 100);
+        }
+
+        // Đồng bộ hóa danh sách hàng đợi ngang (Batch) và Viewfinder camera
+        function renderState() {
+            const camIdle = document.getElementById("cam-status-idle");
+            const capturedImg = document.getElementById("captured-image");
+
+            // Nếu webcam live đang mở thì ưu tiên hiển thị webcam
+            if (isWebcamLive && !isLockedByError) {
+                if (camIdle) camIdle.classList.add("hidden");
+                capturedImg.classList.add("hidden");
+                checkSubmitButtonStatus();
+                return;
+            }
+
+            if (transmissionMode === 'realtime') {
+                if (asyncJobs.length > 0) {
+                    if (camIdle) camIdle.classList.add("hidden");
+                    capturedImg.src = asyncJobs[asyncJobs.length - 1].image;
+                    capturedImg.classList.remove("hidden");
+                } else {
+                    capturedImg.classList.add("hidden");
+                    if (camIdle) camIdle.classList.remove("hidden");
+                }
+            } else {
+                if (batchImages.length > 0) {
+                    if (camIdle) camIdle.classList.add("hidden");
+                    capturedImg.src = batchImages[batchImages.length - 1].image;
+                    capturedImg.classList.remove("hidden");
+                } else {
+                    capturedImg.classList.add("hidden");
+                    if (camIdle) camIdle.classList.remove("hidden");
+                }
+            }
+
+            checkSubmitButtonStatus();
+        }
+
+        // Cập nhật danh sách thumbnail chờ gửi ở chế độ Batch
+        function renderBatchQueue() {
+            const queueContainer = document.getElementById("batch-photo-queue");
+            const badgeCount = document.getElementById("batch-count-badge");
+            
+            queueContainer.innerHTML = "";
+            badgeCount.innerText = `${batchImages.length} ${currentLang === 'vi' ? 'ảnh' : '枚'}`;
+
+            if (batchImages.length === 0) {
+                queueContainer.innerHTML = `
+                    <div class="text-slate-600 text-[10px] italic py-2 px-1 w-full text-center">
+                        ${currentLang === 'vi' ? 'Hàng chờ trống. Vui lòng chụp hoặc tải ảnh để xếp vào lô gửi...' : '送信待ちがありません。撮影またはロードして一括送信に追加してください...'}
+                    </div>
+                `;
+                return;
+            }
+
+            batchImages.forEach((imgObj, idx) => {
+                const card = document.createElement("div");
+                card.className = "shrink-0 w-16 h-16 rounded-xl border border-slate-800 overflow-hidden relative group";
+                card.innerHTML = `
+                    <img src="${imgObj.image}" class="w-full h-full object-cover" alt="Thumb">
+                    <button onclick="deleteFromBatch(${idx}, event)" class="absolute -top-1 -right-1 bg-red-600/90 text-white rounded-full p-0.5 hover:bg-red-500 transition active:scale-95" title="Xóa ảnh này">
+                        <i data-lucide="x" class="w-2.5 h-2.5"></i>
+                    </button>
+                    <span class="absolute bottom-0.5 right-0.5 bg-slate-950/80 text-[7px] px-1 rounded font-bold uppercase ${imgObj.quality === 'clear' ? 'text-emerald-400' : 'text-amber-400'}">
+                        G${idx + 1}
+                    </span>
+                `;
+                queueContainer.appendChild(card);
+            });
+
+            lucide.createIcons();
+        }
+
+        // Xóa một ảnh trong Batch
+        function deleteFromBatch(index, event) {
+            event.stopPropagation();
+            batchImages.splice(index, 1);
+            renderBatchQueue();
+            renderState();
+            showToast(currentLang === 'vi' ? "Đã loại bỏ ảnh khỏi hàng chờ." : "送信待ちリストから画像を削除しました。");
+        }
+
+        // Chuyến bay điều hành thay đổi
+        function handleFlightSelectChange(val) {
+            const customContainer = document.getElementById("flight-custom-container");
+            const customInput = document.getElementById("flight-custom-input");
+            
+            if (val === 'CUSTOM') {
+                customContainer.classList.remove("hidden");
+                customInput.focus();
+                updateClientLog("Vui lòng nhập thủ công mã chuyến bay hành trình.");
+            } else {
+                customContainer.classList.add("hidden");
+                customInput.value = "";
+                updateClientLog(`Đã chọn chuyến bay điều hành: ${val}.`);
+            }
+        }
+
+        // Trở về lựa chọn chuyến bay mặc định từ Pulldown
+        function cancelCustomFlight() {
+            const select = document.getElementById("flight-select");
+            select.value = "VN215";
+            handleFlightSelectChange("VN215");
+        }
+
+        // Giả lập quét mã vạch chuyến bay
+        function triggerFlightScan() {
+            const mockFlights = ["SQ176", "KE682", "QR970", "CX764", "VN523", "JL751"];
+            const randomFlight = mockFlights[Math.floor(Math.random() * mockFlights.length)];
+            
+            const select = document.getElementById("flight-select");
+            select.value = "CUSTOM";
+            
+            const customContainer = document.getElementById("flight-custom-container");
+            const customInput = document.getElementById("flight-custom-input");
+            
+            customContainer.classList.remove("hidden");
+            customInput.value = randomFlight;
+            
+            showToast((currentLang === 'vi' ? 'Đã quét mã chuyến bay: ' : '便名をスキャンしました: ') + randomFlight);
+            updateClientLog(`Đã quét nhận dạng thành công chuyến bay: ${randomFlight}.`);
+        }
+
+        // Lấy mã chuyến bay hoạt động thực tế (Phổ biến hoặc Tùy chọn)
+        function getActiveFlightValue() {
+            const selectVal = document.getElementById("flight-select").value;
+            if (selectVal === 'CUSTOM') {
+                return document.getElementById("flight-custom-input").value.trim().toUpperCase() || "CHƯA XÁC ĐỊNH";
+            }
+            return selectVal;
+        }
+
+        // XỬ LÝ KHI NGƯỜI DÙNG CHỌN FILE HOẶC SỬ DỤNG CAMERA HỆ THỐNG GỐC TRÊN ĐIỆN THOẠI (NATIVE CHỤP THẬT)
+        function handleRealImageInput(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const loadingOverlay = document.getElementById("mobile-loading-overlay");
+            const loadingTitle = document.getElementById("mobile-loading-title");
+            const loadingText = document.getElementById("mobile-loading-text");
+            const progressBox = document.getElementById("compression-progress-box");
+            const mobileResult = document.getElementById("mobile-result-badge");
+
+            // Reset badge kết quả cũ
+            if (mobileResult) {
+                mobileResult.className = "hidden p-3.5 text-center font-black text-xs uppercase tracking-widest border-2 rounded-2xl transition-all duration-300 mb-3 animate-fadeIn";
+            }
+
+            loadingOverlay.classList.remove("hidden");
+            loadingTitle.innerText = currentLang === 'vi' ? "Kiểm tra mờ (Local)..." : "画像圧縮中 (ローカル)...";
+            loadingText.innerText = currentLang === 'vi' ? "JS đang phân tích độ tương phản nét & bắt đầu nén tệp ảnh thực tế..." : "画像のコントラストを分析し、圧縮を開始しています...";
+            
+            // Hiện thanh tiến độ nén tệp ảnh thực tế của người dùng
+            progressBox.innerHTML = `
+                <div class="space-y-1">
+                    <div class="flex justify-between text-slate-400 text-[8px]">
+                        <span>${currentLang === 'vi' ? 'Đang xử lý:' : '圧縮処理中:'} ${file.name.substring(0, 20)}...</span>
+                        <span id="upload-prog-txt">0%</span>
+                    </div>
+                    <div class="w-full bg-slate-800 h-1 rounded-full overflow-hidden">
+                        <div id="upload-prog-bar" class="bg-emerald-500 h-full w-0 transition-all duration-150"></div>
+                    </div>
+                </div>
+            `;
+
+            let progress = 0;
+            const compressionInterval = setInterval(() => {
+                progress += 25;
+                const txt = document.getElementById("upload-prog-txt");
+                const bar = document.getElementById("upload-prog-bar");
+                if (txt && bar) {
+                    txt.innerText = `${progress}%`;
+                    bar.style.width = `${progress}%`;
+                }
+
+                if (progress >= 100) {
+                    clearInterval(compressionInterval);
+
+                    const reader = new FileReader();
+                    reader.onload = function(e) {
+                        const imgDataUrl = e.target.result;
+                        const qualityType = document.getElementById("sim-quality-selector").value;
+
+                        if (isLockedByError) {
+                            // GHI ĐÈ ẢNH KHẮC PHỤC CHỐT HỎNG CHO JOB LỖI ĐANG CHỌN
+                            overwriteFailedJobPhoto(activeRetakeJobId, imgDataUrl, qualityType);
+                            loadingOverlay.classList.add("hidden");
+                            return;
+                        }
+
+                        // Lưu dữ liệu tùy thuộc vào phương thức truyền ảnh
+                        if (transmissionMode === 'realtime') {
+                            loadingOverlay.classList.add("hidden");
+                            createNewAsyncJob(imgDataUrl, qualityType, file.name);
+                        } else {
+                            // Chế độ Batch: Tích lũy vào mảng
+                            shutterEffect();
+                            batchImages.push({
+                                image: imgDataUrl,
+                                quality: qualityType
+                            });
+                            loadingOverlay.classList.add("hidden");
+                            renderBatchQueue();
+                            renderState();
+                            showToast(currentLang === 'vi' ? "Đã xếp ảnh vào hàng chờ." : "送信待ちリストに追加しました。");
+                        }
+                    };
+                    reader.readAsDataURL(file);
+                }
+            }, 100);
+        }
+
+        // Bật trạng thái các nút thao tác chính
+        function checkSubmitButtonStatus() {
+            const submitBtn = document.getElementById("btn-submit");
+            const batchSubmitContainer = document.getElementById("batch-submit-container");
+            
+            if (transmissionMode === 'realtime') {
+                if (batchSubmitContainer) batchSubmitContainer.classList.add("hidden");
+            } else {
+                if (batchSubmitContainer) batchSubmitContainer.classList.remove("hidden");
+                const hasItems = batchImages.length > 0;
+                if (hasItems && !isLockedByError) {
+                    submitBtn.disabled = false;
+                    submitBtn.className = "w-full bg-emerald-600 hover:bg-emerald-500 text-white font-black py-4 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-all duration-300 cursor-pointer active:scale-[0.98] shadow-lg shadow-emerald-950/30";
+                    submitBtn.innerHTML = `<i data-lucide="layers" class="w-4.5 h-4.5"></i> ` + TRANSLATIONS[currentLang].batch_btn_text_raw + ` (${batchImages.length})`;
+                } else {
+                    submitBtn.disabled = true;
+                    submitBtn.className = "w-full opacity-40 bg-slate-800 text-slate-500 font-black py-4 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-all duration-300 cursor-not-allowed";
+                    submitBtn.innerHTML = isLockedByError 
+                        ? `<i data-lucide="shield-alert" class="w-4.5 h-4.5"></i> ` + TRANSLATIONS[currentLang].batch_btn_locked 
+                        : `<i data-lucide="layers" class="w-4.5 h-4.5"></i> ` + TRANSLATIONS[currentLang].batch_btn_empty;
+                }
+            }
+            
+            // Đồng bộ trạng thái kiểm tra nút hoàn thành
+            checkCompletionButtonStatus();
+            lucide.createIcons();
+        }
+
+        // KIỂM TRA ĐIỀU KIỆN HOÀN THÀNH CHUYẾN BAY (CẬP NHẬT TRẠNG THÁI STICKY BUTTON)
+        // MỚI: CHỨC NĂNG HOÀN THÀNH CHỤP CHỈ ĐƯỢC HIỂN THỊ (SHOW) KHI TOÀN BỘ CONTAINER TRUYỀN TẢI THÀNH CÔNG VÀ KẾT QUẢ AI LÀ PASS
+        function checkCompletionButtonStatus() {
+            const btnComplete = document.getElementById("btn-complete");
+            const stickyBottomBar = document.getElementById("sticky-bottom-bar");
+            if (!btnComplete || !stickyBottomBar) return;
+
+            const totalJobs = asyncJobs.length;
+            // Đếm các container đã đạt Success và kết quả AI là PASS (hoặc được PC cho đi)
+            const approvedJobsCount = asyncJobs.filter(j => j.status === 'Success' && (j.aiResult === 'PASS')).length;
+
+            // Lấy số lượng container yêu cầu từ ô input mới
+            const qtyInput = document.getElementById("container-qty-input");
+            const requiredQty = qtyInput ? parseInt(qtyInput.value) || 0 : totalJobs;
+
+            // ĐIỀU KIỆN KÍCH HOẠT: TOÀN BỘ container đã quét phải đạt AI PASS (approvedJobsCount === requiredQty)
+            const canComplete = requiredQty > 0 && approvedJobsCount === requiredQty;
+
+            if (canComplete && !isLockedByError) {
+                btnComplete.disabled = false;
+                stickyBottomBar.classList.remove("hidden");
+                btnComplete.className = "w-full bg-blue-600 hover:bg-blue-500 text-white font-black py-4 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-all duration-300 cursor-pointer active:scale-[0.98] shadow-lg shadow-blue-950/30 animate-pulse";
+                btnComplete.innerHTML = `<i data-lucide="check-circle" class="w-4.5 h-4.5"></i> ` + TRANSLATIONS[currentLang].complete_btn_complete + ` (${approvedJobsCount}/${requiredQty})`;
+            } else {
+                btnComplete.disabled = true;
+                // ẨN THANH ĐÁY HOÀN THÀNH KHI CHƯA ĐẠT ĐIỀU KIỆN SUCCESS TOÀN BỘ
+                stickyBottomBar.classList.add("hidden");
+            }
+        }
+
+        // BẤM HOÀN THÀNH QUY TRÌNH -> HIỂN THỊ MODAL TỔNG KẾT AI (Định dạng PASS, FAIL, PENDING)
+        function completeProcess() {
+            const modal = document.getElementById("ai-summary-modal");
+            const flightSpan = document.getElementById("summary-flight");
+            const uldListContainer = document.getElementById("summary-uld-list");
+
+            if (!modal || !flightSpan || !uldListContainer) return;
+
+            // Điền thông tin chuyến bay hiện tại
+            flightSpan.innerText = getActiveFlightValue();
+            uldListContainer.innerHTML = "";
+
+            // Render danh sách ULD kèm kết quả AI mới
+            asyncJobs.forEach(job => {
+                const isPassed = job.status === 'Success' && job.aiResult === 'PASS';
+                const isFailed = job.aiResult === 'FAIL';
+                
+                let statusText = '';
+                let statusColorClass = '';
+                let iconName = '';
+
+                if (isPassed) {
+                    statusText = 'PASS';
+                    statusColorClass = 'text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded';
+                    iconName = 'check';
+                } else if (isFailed) {
+                    statusText = 'FAIL';
+                    statusColorClass = 'text-red-400 bg-red-500/10 border border-red-500/20 px-2 py-0.5 rounded';
+                    iconName = 'x';
+                } else {
+                    statusText = 'PENDING';
+                    statusColorClass = 'text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded animate-pulse';
+                    iconName = 'help-circle';
+                }
+
+                const row = document.createElement("div");
+                row.className = "flex items-center justify-between text-xs border-b border-slate-800/40 pb-2 last:border-0 last:pb-0";
+                row.innerHTML = `
+                    <div class="flex items-center gap-2">
+                        <div class="w-6 h-6 rounded bg-slate-800 flex items-center justify-center shrink-0">
+                            <span class="text-[9px] text-slate-400 font-mono">#${job.id}</span>
+                        </div>
+                        <div>
+                            <span class="text-[10px] font-black font-mono text-slate-200">${job.uld || 'N/A'}</span>
+                            <span class="block text-[8px] text-slate-500 font-mono">${job.time}</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 ${statusColorClass} text-[9px] font-black uppercase font-mono">
+                        <i data-lucide="${iconName}" class="w-3 h-3 stroke-[3]"></i>
+                        <span>${statusText}</span>
+                    </div>
+                `;
+                uldListContainer.appendChild(row);
+            });
+
+            // Hiển thị modal toàn màn hình
+            modal.classList.remove("hidden");
+            modal.classList.add("flex");
+            
+            showToast(currentLang === 'vi' ? "Đã thông báo hoàn thành quy trình thành công!" : "運行完了報告を正常に送信しました！");
+            lucide.createIcons();
+        }
+
+        // BẮT ĐẦU CHUYẾN BAY MỚI (RESET TOÀN BỘ)
+        function resetNewFlight() {
+            const modal = document.getElementById("ai-summary-modal");
+            if (modal) {
+                modal.classList.add("hidden");
+                modal.classList.remove("flex");
+            }
+
+            // Reset toàn bộ mảng lưu trữ
+            asyncJobs = [];
+            jobCounter = 0;
+            batchImages = [];
+            isLockedByError = false;
+            activeRetakeJobId = null;
+
+            // Trả bến camera về idle
+            const camIdle = document.getElementById("cam-status-idle");
+            const capturedImg = document.getElementById("captured-image");
+            if (camIdle && capturedImg) {
+                capturedImg.classList.add("hidden");
+                capturedImg.src = "";
+                camIdle.classList.remove("hidden");
+            }
+
+            // Ẩn badge di động và overlay lỗi
+            const mobileResult = document.getElementById("mobile-result-badge");
+            if (mobileResult) {
+                mobileResult.className = "hidden p-3.5 text-center font-black text-xs uppercase tracking-widest border-2 rounded-2xl transition-all duration-300 mb-3 animate-fadeIn";
+            }
+            document.getElementById("lock-error-overlay").classList.add("hidden");
+            document.getElementById("camera-controls-container").classList.remove("hidden");
+            document.getElementById("error-resolve-container").classList.add("hidden");
+
+            // Khởi động lại webcam nếu mất kết nối
+            if (isWebcamLive) {
+                if (camIdle) camIdle.classList.add("hidden");
+            }
+
+            // Render lại các list
+            renderAsyncJobsQueue();
+            renderBatchQueue();
+            renderState();
+            checkSubmitButtonStatus();
+
+            document.getElementById("server-stats-payload").innerText = currentLang === 'vi' ? "Chờ gửi..." : "送信待ち...";
+            document.getElementById("server-stats-blurry").innerText = currentLang === 'vi' ? "0 (Thông suốt)" : "0 (正常稼働中)";
+            
+            showToast(currentLang === 'vi' ? "Đã chuẩn bị hệ thống cho chuyến bay mới." : "新規フライトに向けてシステムをリセットしました。");
+            lucide.createIcons();
+        }
+
+        // HÀM HỖ TRỢ PHÂN TÍCH TIẾN TRÌNH BIÊN DỊCH SONG NGỮ TIẾN ĐỘ
+        function getJobStatusLabel(status, text) {
+            if (currentLang === 'vi') return text;
+            if (status === 'compressing') return "圧縮中...";
+            if (status === 'uploading') return "バックグラウンド送信中...";
+            if (status === 'server_processing') return "AI照合判定中...";
+            return "初期化中...";
+        }
+
+        // =========================================================================
+        // PHẦN MỚI: QUẢN LÝ TIẾN TRÌNH BẤT ĐỒNG BỘ CHẠY NGẦM VỚI THỬ LẠI & TRẠNG THÁI MỚI
+        // =========================================================================
+
+        // Tạo một Job chạy ngầm mới
+        function createNewAsyncJob(imgData, quality, fileName) {
+            if (isLockedByError) {
+                showToast(currentLang === 'vi' ? "Hệ thống đang dừng quét! Vui lòng khắc phục chốt hỏng." : "スキャン停止中！エラー chốt を先に物理修理してください。");
+                return;
+            }
+
+            jobCounter++;
+            const flightCode = getActiveFlightValue();
+            const timeStr = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+            
+            const job = {
+                id: jobCounter,
+                time: timeStr,
+                flight: flightCode,
+                image: imgData,
+                quality: quality,
+                fileName: fileName.substring(0, 15),
+                status: 'Pending', // Pending | Uploading | Success | Failed
+                aiResult: 'PENDING', // PASS | FAIL | PENDING
+                progress: 0,
+                uld: null
+            };
+
+            asyncJobs.push(job);
+            
+            // Render lại kính ngắm lớn để hiển thị ảnh mới chụp nhất của nhân viên
+            renderState();
+            
+            // Vẽ danh sách Job ngầm
+            renderAsyncJobsQueue();
+            
+            // Bắt đầu chuỗi xử lý độc lập bất đồng bộ cho Job này
+            processAsyncJob(job.id);
+            
+            updateClientLog(`Chốt mới chụp #${job.id} đã được khởi tạo luồng xử lý ngầm.`);
+        }
+
+        // HÀM XỬ LÝ QUY TRÌNH THỦ CÔNG & BẤT ĐỒNG BỘ CHIA THEO MÃ TRẠNG THÁI MỚI
+        function processAsyncJob(jobId) {
+            const job = asyncJobs.find(j => j.id === jobId);
+            if (!job) return;
+
+            job.status = 'Pending';
+            job.aiResult = 'PENDING';
+            renderAsyncJobsQueue();
+
+            // BƯỚC 1: Mô phỏng nén ảnh (0 - 100%)
+            let compProgress = 0;
+            const compInterval = setInterval(() => {
+                compProgress += 25;
+                job.progress = compProgress;
+                updateJobUIProgress(jobId, compProgress, currentLang === 'vi' ? `Nén ảnh...` : `画像圧縮中...`);
+                
+                if (compProgress >= 100) {
+                    clearInterval(compInterval);
+                    
+                    // BƯỚC 2: Chuyển sang tải ảnh lên (Uploading)
+                    setTimeout(() => {
+                        job.status = 'Uploading';
+                        job.progress = 0;
+                        renderAsyncJobsQueue();
+
+                        let uploadProgress = 0;
+                        const uploadInterval = setInterval(() => {
+                            uploadProgress += 20;
+                            job.progress = uploadProgress;
+                            updateJobUIProgress(jobId, uploadProgress, currentLang === 'vi' ? `Đang gửi...` : `送信中...`);
+                            
+                            if (uploadProgress >= 100) {
+                                clearInterval(uploadInterval);
+                                
+                                // BƯỚC 3: Server nhận ảnh và phân tích AI (Server Processing)
+                                setTimeout(() => {
+                                    // Kiểm tra mô phỏng lỗi kết nối mạng (Network Error)
+                                    if (job.quality === 'network_error') {
+                                        job.status = 'Failed';
+                                        job.aiResult = 'PENDING';
+                                        showToast(currentLang === 'vi' ? `Lỗi kết nối mạng cho #${job.id}. Vui lòng thử lại.` : `通信エラーが発生しました #${job.id}。再送してください。`);
+                                        renderAsyncJobsQueue();
+                                        checkSubmitButtonStatus();
+                                        return;
+                                    }
+
+                                    // Tải lên thành công, AI hoàn tất tính toán
+                                    job.status = 'Success';
+                                    job.uld = generateULDCode(); // Server AI tự động nhận dạng mã thùng ULD
+
+                                    if (job.quality === 'clear') {
+                                        job.aiResult = 'PASS';
+                                        showToast((currentLang === 'vi' ? `Ảnh #${job.id} (ULD: ${job.uld}) đạt chuẩn: PASS!` : `コンテナ #${job.id} (ULD: ${job.uld}) 合格: PASS!`));
+                                    } else if (job.quality === 'blurry') {
+                                        job.aiResult = 'PENDING'; // Cần PC duyệt thủ công
+                                        showToast((currentLang === 'vi' ? `Ảnh #${job.id} bị mờ! Kết quả: PENDING (Chờ PC duyệt).` : `画像不鮮明！判定: PENDING (管理者確認中)。`));
+                                        enableRemoteSimulationControls();
+                                    } else if (job.quality === 'locked_error') {
+                                        job.aiResult = 'FAIL';
+                                        showToast((currentLang === 'vi' ? `Cảnh báo! Ảnh #${job.id} (ULD: ${job.uld}) lỗi chốt: FAIL!` : `警告！画像 #${job.id} (ULD: ${job.uld}) 施錠異常: FAIL!`));
+                                    }
+
+                                    renderAsyncJobsQueue();
+                                    checkGlobalErrorState();
+                                    checkSubmitButtonStatus(); // Đảm bảo thanh hoàn thành được cập nhật ngay khi AI phản hồi thành công
+                                }, 600);
+                            }
+                        }, 100);
+                    }, 200);
+                }
+            }, 100);
+        }
+
+        // HÀM GỬI LẠI / THỬ LẠI TRUYỀN TẢI KHI GẶP TRẠNG THÁI FAILED
+        function retryJob(jobId, event) {
+            if (event) event.stopPropagation();
+            const job = asyncJobs.find(j => j.id === jobId);
+            if (!job) return;
+
+            // Reset trạng thái về ban đầu để chạy lại quy trình truyền tải ngầm
+            job.status = 'Pending';
+            job.progress = 0;
+            job.aiResult = 'PENDING';
+            
+            // Cập nhật lại chất lượng giả lập từ thanh dropdown hiện tại để kiểm tra
+            const currentSimQuality = document.getElementById("sim-quality-selector").value;
+            job.quality = currentSimQuality;
+
+            showToast(currentLang === 'vi' ? `Đang gửi lại chốt #${jobId}...` : `コンテナ #${jobId} を再送信しています...`);
+            processAsyncJob(jobId);
+        }
+
+        // Đồng bộ tiến trình phần trăm lên thẻ Job trong HTML
+        function updateJobUIProgress(jobId, progress, text) {
+            const bar = document.getElementById(`job-bar-${jobId}`);
+            const textEl = document.getElementById(`job-status-text-${jobId}`);
+            if (bar && textEl) {
+                bar.style.width = `${progress}%`;
+                textEl.innerText = `${text} (${progress}%)`;
+            }
+        }
+
+        // Cập nhật nhãn trạng thái của từng Job
+        function updateJobUIState(jobId, text, classList) {
+            const textEl = document.getElementById("job-status-text-" + jobId);
+            const badge = document.getElementById("job-badge-" + jobId);
+            const progressBarContainer = document.getElementById("job-progress-container-" + jobId);
+            
+            if (textEl && badge) {
+                textEl.innerText = text;
+                if (progressBarContainer) progressBarContainer.classList.add("hidden");
+                badge.className = `text-[8px] font-bold px-1.5 py-0.5 rounded border ${classList}`;
+                badge.innerText = text;
+            }
+        }
+
+        // Vẽ lại danh sách hàng đợi các Job chạy ngầm dọc (Tích hợp 2 loại nhãn Gửi ảnh và Kết quả AI độc lập)
+        function renderAsyncJobsQueue() {
+            const container = document.getElementById("async-jobs-container");
+            const badgeCount = document.getElementById("async-count-badge");
+            if (!container || !badgeCount) return;
+            
+            // Lọc các Job đang chạy (chưa hoàn thành thành công)
+            const activeCount = asyncJobs.filter(j => j.status !== 'Success' && j.status !== 'Failed').length;
+            
+            if (activeCount === 0) {
+                badgeCount.innerText = TRANSLATIONS[currentLang].job_all_done;
+                badgeCount.className = "text-[9px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded font-bold";
+            } else {
+                badgeCount.innerText = currentLang === 'vi' ? `Đang xử lý ${activeCount} chốt` : `${activeCount} ${TRANSLATIONS[currentLang].job_processing}`;
+                badgeCount.className = "text-[9px] bg-sky-500/10 text-sky-400 border border-sky-500/20 px-2 py-0.5 rounded font-bold animate-pulse";
+            }
+
+            if (asyncJobs.length === 0) {
+                container.innerHTML = `
+                    <div class="text-slate-600 text-[10px] italic py-3 text-center bg-slate-950/30 rounded-xl border border-slate-900 border-dashed">
+                        ${currentLang === 'vi' ? 'Chưa có ảnh nào được gửi. Hãy bấm chụp hoặc tải ảnh để khởi tạo luồng ngầm!' : '画像がありません。撮影またはロードしてプロセスを開始してください。'}
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = "";
+
+            // Render theo thứ tự mới nhất nằm trên cùng
+            const reversedJobs = [...asyncJobs].reverse();
+
+            reversedJobs.forEach((job) => {
+                // 1. Tạo nhãn trạng thái truyền tải ảnh
+                let statusBadgeHTML = '';
+                if (job.status === 'Pending') {
+                    statusBadgeHTML = `<span class="text-[8px] font-bold px-1.5 py-0.5 rounded bg-slate-850 border border-slate-800 text-slate-400 font-mono tracking-wide uppercase">PENDING</span>`;
+                } else if (job.status === 'Uploading') {
+                    statusBadgeHTML = `<span class="text-[8px] font-bold px-1.5 py-0.5 rounded bg-blue-950/60 border border-blue-900/40 text-blue-400 flex items-center gap-1 font-mono tracking-wide uppercase"><i data-lucide="loader-2" class="w-2.5 h-2.5 animate-spin"></i>UPLOADING</span>`;
+                } else if (job.status === 'Success') {
+                    statusBadgeHTML = `<span class="text-[8px] font-bold px-1.5 py-0.5 rounded bg-emerald-950/40 border border-emerald-900/30 text-emerald-400 flex items-center gap-1 font-mono tracking-wide uppercase"><i data-lucide="check" class="w-2.5 h-2.5"></i>SUCCESS</span>`;
+                } else if (job.status === 'Failed') {
+                    statusBadgeHTML = `
+                        <span class="text-[8px] font-bold px-1.5 py-0.5 rounded bg-red-950/60 border border-red-900/40 text-red-400 flex items-center gap-1 font-mono tracking-wide uppercase">
+                            FAILED
+                            <button onclick="retryJob(${job.id}, event)" class="bg-red-600 hover:bg-red-500 text-white rounded p-0.5 ml-1 transition active:scale-95" title="${currentLang === 'vi' ? 'Thử lại' : 'リトライ'}">
+                                <i data-lucide="rotate-cw" class="w-2 h-2"></i>
+                            </button>
+                        </span>`;
+                }
+
+                // 2. Tạo nhãn kết quả AI
+                let aiBadgeHTML = '';
+                if (job.aiResult === 'PENDING') {
+                    aiBadgeHTML = `<span class="text-[8px] font-bold px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-900/40 text-amber-400 flex items-center gap-1 font-mono tracking-wide uppercase animate-pulse">PENDING</span>`;
+                } else if (job.aiResult === 'PASS') {
+                    aiBadgeHTML = `<span class="text-[8px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 font-mono tracking-wide uppercase">PASS</span>`;
+                } else if (job.aiResult === 'FAIL') {
+                    aiBadgeHTML = `<span class="text-[8px] font-bold px-1.5 py-0.5 rounded bg-red-500/20 border border-red-500/40 text-red-400 font-mono tracking-wide uppercase">FAIL</span>`;
+                }
+
+                const card = document.createElement("div");
+                card.className = "bg-slate-950/40 p-2 border border-slate-900 rounded-xl flex items-center justify-between gap-3 animate-fadeIn";
+                card.innerHTML = `
+                    <div class="flex items-center gap-2 flex-1 min-w-0">
+                        <!-- Thumbnail ảnh thu nhỏ của Job -->
+                        <div class="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-slate-800">
+                            <img src="${job.image}" class="w-full h-full object-cover" alt="Thumb">
+                        </div>
+                        <div class="space-y-0.5 flex-1 min-w-0">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="text-[9px] font-black text-slate-300 font-mono">#${job.id}</span>
+                                <span class="text-[8px] text-slate-500 font-mono">${job.time}</span>
+                                <span class="text-[8px] bg-slate-900 text-slate-400 px-1 rounded font-mono">${job.flight}</span>
+                                ${job.uld ? `<span class="text-[8px] bg-blue-950/60 text-blue-400 px-1.5 rounded font-mono border border-blue-900/30 font-black truncate max-w-[90px]">ULD: ${job.uld}</span>` : `<span class="text-[8px] bg-slate-900 text-slate-500 px-1 rounded font-mono">${currentLang === 'vi' ? 'ULD: Chờ...' : 'ULD: 待機...'}</span>`}
+                            </div>
+                            <!-- Thanh progress bar nội bộ của card -->
+                            <div id="job-progress-container-${job.id}" class="w-full max-w-[120px] space-y-0.5 ${job.status === 'Success' || job.status === 'Failed' ? 'hidden' : ''}">
+                                <div class="w-full bg-slate-900 h-1 rounded-full overflow-hidden">
+                                    <div id="job-bar-${job.id}" class="bg-emerald-500 h-full transition-all duration-150" style="width: ${job.progress}%"></div>
+                                </div>
+                            </div>
+                            <span class="text-[8px] text-slate-400 block font-mono" id="job-status-text-${job.id}">
+                                ${job.status === 'Success' ? (currentLang === 'vi' ? 'Đã tải lên' : '送信完了') : (job.status === 'Failed' ? (currentLang === 'vi' ? 'Tải lên lỗi' : '送信エラー') : (currentLang === 'vi' ? 'Đang xử lý...' : '処理 chông...'))}
+                            </span>
+                        </div>
+                    </div>
+                    <!-- Cụm nhãn kép thể hiện: (1) Gửi dữ liệu, (2) Trạng thái AI -->
+                    <div class="flex flex-col items-end gap-1.5 shrink-0">
+                        <div class="flex items-center gap-1">
+                            <span class="text-[7px] text-slate-500 font-mono tracking-wider">NET:</span>
+                            ${statusBadgeHTML}
+                        </div>
+                        <div class="flex items-center gap-1">
+                            <span class="text-[7px] text-slate-500 font-mono tracking-wider">AI:</span>
+                            ${aiBadgeHTML}
+                        </div>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+
+            lucide.createIcons();
+        }
+
+        // =========================================================================
+        // KỊCH BẢN GIẢ LẬP ĐIỀU HÀNH TỪ PC CHO TRẠNG THÁI MỚI
+        // =========================================================================
+
+        function simulateRemoteDecision(decision) {
+            const mobileResult = document.getElementById("mobile-result-badge");
+
+            if (transmissionMode === 'realtime') {
+                // Lọc các container đang ở PENDING và đã tải lên thành công (Success)
+                const pendingJob = [...asyncJobs].reverse().find(j => j.aiResult === 'PENDING' && j.status === 'Success');
+                
+                if (pendingJob) {
+                    pendingJob.aiResult = decision === 'OPEN' ? 'PASS' : 'FAIL';
+                    
+                    const textClass = decision === 'OPEN' ? "text-emerald-400 bg-emerald-500/20 border-emerald-500/40 font-mono" : "text-red-400 bg-red-500/20 border-red-500/40 font-mono";
+                    const statusText = decision === 'OPEN' ? "PASS (PC OVERRIDE)" : "FAIL (PC OVERRIDE)";
+                    
+                    updateJobUIState(pendingJob.id, statusText, textClass);
+                    showToast(currentLang === 'vi' ? `Quản lý đã duyệt ngầm mã #${pendingJob.id} ➔ ${decision === 'OPEN' ? 'PASS' : 'FAIL'}` : `管理者が判定完了 #${pendingJob.id} ➔ ${decision === 'OPEN' ? 'PASS' : 'FAIL'}`);
+                    
+                    // Nếu quản lý đè lệnh khóa chặt ➔ Kích hoạt màn hình đỏ dừng quét bắt đầu quy trình đối soát lỗi
+                    if (decision === 'LOCKED') {
+                        triggerLockErrorState();
+                    }
+
+                    // Cập nhật lại UI lỗi toàn cục lập tiếp!
+                    checkGlobalErrorState();
+                    checkSubmitButtonStatus(); // Đảm bảo trạng thái nút hoàn thành chụp được cập nhật ngay khi PC đè quyết định
+                } else {
+                    showToast("Không tìm thấy container nào đang chờ duyệt từ Quản lý!");
+                }
+                
+                // Trả bảng thống kê trung tâm ảo về 0
+                document.getElementById("server-stats-blurry").innerText = "0 (Thông suốt)";
+                
+            } else {
+                // Ở chế độ Batch tệp nén lớn
+                if (mobileResult) {
+                    mobileResult.className = "p-3.5 text-center font-black text-xs uppercase tracking-widest border-2 rounded-2xl transition-all duration-300 mb-3 animate-fadeIn bg-slate-900 border-slate-800 text-slate-100";
+                    if (decision === 'OPEN') {
+                        mobileResult.classList.add("bg-emerald-600", "border-emerald-500", "text-white");
+                        mobileResult.innerHTML = `
+                            <div class="flex flex-col items-center gap-1">
+                                <div class="flex items-center justify-center gap-2">
+                                    <i data-lucide="shield-alert" class="w-5 h-5 text-white"></i>
+                                    <span>遠隔承認: PASS (LOCK FREE)</span>
+                                </div>
+                                <span class="text-[9px] text-emerald-100 normal-case font-normal leading-snug">${currentLang === 'vi' ? 'Quản lý đã đối soát bằng mắt trên PC và phê duyệt PASS cho toàn bộ.' : '管理者が物理確認し、遠隔でロックを強制解除しました。'}</span>
+                            </div>
+                        `;
+                        
+                        batchImages = [];
+                        renderBatchQueue();
+                        renderState();
+                    } else {
+                        mobileResult.classList.add("bg-red-600", "border-red-500", "text-white");
+                        mobileResult.innerHTML = `
+                            <div class="flex flex-col items-center gap-1">
+                                <div class="flex items-center justify-center gap-2">
+                                    <i data-lucide="alert-triangle" class="w-5 h-5 text-white"></i>
+                                    <span>遠隔却下: FAIL (LOCKED)</span>
+                                </div>
+                                <span class="text-[9px] text-red-100 normal-case font-normal leading-snug font-medium">${currentLang === 'vi' ? 'Bộ phận an ninh bãi cảng đã yêu cầu giữ lại để kiểm định chốt.' : '港湾保安部門による物理的な再検査と手 động 修正が要求されました。'}</span>
+                            </div>
+                        `;
+                        
+                        // Ở chế độ Batch nếu quản lý từ chối ➔ Bắt dừng quét
+                        createNewAsyncJob(MOCK_IMAGES.blurry[0], 'locked_error', 'Batch_Error');
+                    }
+                }
+            }
+
+            document.getElementById("network-speed").innerText = "Mạng: Đồng bộ quyết định thành công";
+            lucide.createIcons();
+            
+            resetRemoteSimulationButtons();
+        }
+
+        // KÍCH HOẠT TRẠNG THÁI KHÓA HỆ THỐNG / DỪNG QUÉT
+        function triggerLockErrorState() {
+            isLockedByError = true;
+            document.getElementById("lock-error-overlay").classList.remove("hidden");
+            document.getElementById("camera-controls-container").classList.add("hidden");
+            document.getElementById("error-resolve-container").classList.remove("hidden");
+            
+            // Vô hiệu hóa nút gửi nếu có
+            const submitBtn = document.getElementById("btn-submit");
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.className = "w-full opacity-40 bg-slate-800 text-slate-500 font-black py-4 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-all duration-300 cursor-not-allowed";
+                submitBtn.innerHTML = `<i data-lucide="shield-alert" class="w-4.5 h-4.5"></i> ` + (currentLang === 'vi' ? 'HỆ THỐNG ĐANG BỊ KHÓA' : 'システムロック中');
+            }
+
+            // Hủy trạng thái các nút đè lệnh của quản lý tạm thời
+            resetRemoteSimulationButtons();
+            lucide.createIcons();
+        }
+
+        // --- KHỞI CHẠY ĐỒNG BỘ BAN ĐẦU ---
+        translateSelectDropdowns();
+        initRealWebcamStream();
+        renderState();
+    </script>
+</body>
+</html>

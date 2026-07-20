@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" width="640" height="480">
+  <rect width="640" height="480" fill="#0b1220"/>
+  <rect x="140" y="80" width="360" height="340" rx="14" fill="#1e293b" stroke="#3b82f6" stroke-width="4"/>
+  <rect x="165" y="105" width="310" height="290" rx="8" fill="#111a2e" stroke="#334155" stroke-width="2"/>
+  <line x1="320" y1="105" x2="320" y2="395" stroke="#334155" stroke-width="3" stroke-dasharray="6 6"/>
+  <g>
+    <rect x="230" y="150" width="30" height="46" rx="6" fill="#22c55e"/>
+    <rect x="380" y="150" width="30" height="46" rx="6" fill="#22c55e"/>
+    <rect x="230" y="270" width="30" height="46" rx="6" fill="#22c55e"/>
+    <rect x="380" y="270" width="30" height="46" rx="6" fill="#22c55e"/>
+  </g>
+  <text x="320" y="440" font-family="sans-serif" font-size="20" fill="#e6ebf5" text-anchor="middle">Sample: Door and locking points</text>
+</svg>
